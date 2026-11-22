@@ -695,3 +695,7 @@ require('telescope').setup {
 All of the source code and the documentation is written and maintained, since
 the beginning, by human beings who actually love their craft. I would like to
 keep it that way, if you don't mind.
+
+## Advocacy
+
+* https://small-tech.org/
