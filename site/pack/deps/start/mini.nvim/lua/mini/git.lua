@@ -797,7 +797,7 @@ H.ensure_git_subcommands = function()
 end
 
 H.ensure_git_editor = function(mods)
-  if H.git_editor_config == nil or not vim.fn.filereadable(H.git_editor_config) == 0 then
+  if H.git_editor_config == nil or vim.fn.filereadable(H.git_editor_config) == 0 then
     H.git_editor_config = vim.fn.tempname()
   end
 
@@ -1165,7 +1165,9 @@ H.define_minigit_window = function(cleanup)
 
     pcall(vim.api.nvim_del_autocmd, finish_au_id)
     pcall(vim.api.nvim_win_close, win_id, true)
-    vim.schedule(function() pcall(vim.api.nvim_buf_delete, buf_id, { force = true }) end)
+    vim.schedule(function()
+      if #vim.fn.win_findbuf(buf_id) == 0 then pcall(vim.api.nvim_buf_delete, buf_id, { force = true }) end
+    end)
 
     if vim.is_callable(cleanup) then vim.schedule(cleanup) end
   end
@@ -1665,7 +1667,9 @@ H.cli_run = function(command, cwd, on_done, opts)
     on_done(code, out, err)
   end
 
-  process = vim.uv.spawn(executable, spawn_opts, on_exit)
+  -- NOTE: `vim.schedule_wrap` is important as `stdio` might be not done right
+  -- on exit. The proper solution is (hopefully) to use `vim.system`.
+  process = vim.uv.spawn(executable, spawn_opts, vim.schedule_wrap(on_exit))
   H.cli_read_stream(stdout, out)
   H.cli_read_stream(stderr, err)
   vim.defer_fn(function()
