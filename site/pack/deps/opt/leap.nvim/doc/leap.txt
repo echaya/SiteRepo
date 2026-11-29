@@ -660,7 +660,7 @@ use case is pasting content:
         local mode = event.data.mode
         if
           -- Skip if some special register was in use.
-          event.data.register == '"'
+          event.data.register:match('["*+]')
           -- See |leap.visit-visual|.
           and (mode:match('^[vV\22]') or (vim.v.operator == 'y'))
         then

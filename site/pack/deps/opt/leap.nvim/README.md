@@ -117,8 +117,8 @@ vim.api.nvim_create_autocmd('User', {  -- automatic paste on return
   group = vim.api.nvim_create_augroup('Visit', {}),
   callback = function(event)
     if
-      (event.data.mode:match('^[vV\22]') or (vim.v.operator == 'y'))
-      and event.data.register == '"'
+      event.data.register:match('["*+]')
+      and (event.data.mode:match('^[vV\22]') or (vim.v.operator == 'y'))
     then
       vim.cmd('normal! p')
     end
