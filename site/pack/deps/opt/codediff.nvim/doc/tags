@@ -1,6 +1,7 @@
 CodeDiffClose	codediff.txt	/*CodeDiffClose*
 CodeDiffFileSelect	codediff.txt	/*CodeDiffFileSelect*
 CodeDiffOpen	codediff.txt	/*CodeDiffOpen*
+CodeDiffRender	codediff.txt	/*CodeDiffRender*
 codediff	codediff.txt	/*codediff*
 codediff-commands	codediff.txt	/*codediff-commands*
 codediff-configuration	codediff.txt	/*codediff-configuration*
@@ -24,5 +25,14 @@ codediff-see-also	codediff.txt	/*codediff-see-also*
 codediff-staged	codediff.txt	/*codediff-staged*
 codediff-toggle-layout	codediff.txt	/*codediff-toggle-layout*
 codediff-usage	codediff.txt	/*codediff-usage*
+codediff.get_files()	codediff.txt	/*codediff.get_files()*
+codediff.get_session()	codediff.txt	/*codediff.get_session()*
+codediff.jump_to()	codediff.txt	/*codediff.jump_to()*
 codediff.nvim	codediff.txt	/*codediff.nvim*
+codediff.open()	codediff.txt	/*codediff.open()*
+codediff.parse_url()	codediff.txt	/*codediff.parse_url()*
+codediff.refresh()	codediff.txt	/*codediff.refresh()*
+codediff.select_file()	codediff.txt	/*codediff.select_file()*
+codediff.set_keymap()	codediff.txt	/*codediff.set_keymap()*
+codediff.setup()	codediff.txt	/*codediff.setup()*
 codediff.txt	codediff.txt	/*codediff.txt*

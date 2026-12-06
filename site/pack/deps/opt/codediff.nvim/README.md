@@ -186,6 +186,7 @@ Both methods automatically place the library in the plugin root directory.
       width = 40,         -- Width when position is "left" (columns)
       height = 15,        -- Height when position is "bottom" (lines)
       auto_refresh = true,  -- Native file watching with polling fallback (R still refreshes manually)
+      open_on_empty = false,  -- When true, open the explorer even when the working tree is clean
       indent_markers = true,  -- Show indent markers in tree view (│, ├, └)
       initial_focus = "explorer",  -- Initial focus: "explorer", "original", or "modified"
       icons = {
@@ -634,12 +635,20 @@ git difftool main feature-branch
 | Function | Description |
 |----------|-------------|
 | `setup(opts)` | Apply CodeDiff configuration |
+| `open(opts)` | Programmatically open a CodeDiff session (`git_root`, `original_revision`, `modified_revision`, `path`, `layout`, `mode`, `staged`) |
+| `get_session(tabpage?)` | Return a read-only snapshot (`tabpage`, `git_root`, `layout`, `mode`, `original`, `modified`, `result`, `explorer`, `changes`) or `nil` |
+| `get_files(tabpage?)` | Return a copied list of `{ path, old_path, group, status }` entries in the active panel |
+| `select_file(path, opts?)` | Select a file in the active explorer/history panel (`opts = { group?, tabpage? }`) |
+| `jump_to(opts)` | Jump cursor/focus to `{ side, line, col?, path?, group?, tabpage? }` |
+| `set_keymap(tabpage, mode, lhs, rhs, opts?)` | Register a tab-scoped keymap that cleans up when the CodeDiff tab closes |
+| `refresh(tabpage?)` | Trigger a refresh of the active CodeDiff session |
+| `parse_url(url)` | Parse a `codediff:///` virtual buffer URL into `{ git_root, revision, path }` |
 | `next_hunk()` | Move to the next hunk |
 | `prev_hunk()` | Move to the previous hunk |
 | `next_file()` | Move to the next file, or the next commit in single-file history |
 | `prev_file()` | Move to the previous file, or the previous commit in single-file history |
 
-The navigation functions return `true` when navigation succeeds and `false` otherwise. Modules under `codediff.core` and `codediff.ui` are internal and are not part of the supported API.
+The navigation functions return `true` when navigation succeeds and `false` otherwise. Modules under `codediff.core` and `codediff.ui` are internal and are not part of the supported API. See `:help codediff-lua-api` for full details.
 
 #### User Autocmd Events
 
@@ -650,6 +659,7 @@ CodeDiff emits `User` autocmd events for view lifecycle changes:
 | `CodeDiffOpen` | When a CodeDiff view opens | `tabpage`, `mode` |
 | `CodeDiffClose` | Before cleanup starts | `tabpage`, `mode` |
 | `CodeDiffFileSelect` | When a file is selected in the Explorer | `tabpage`, `path`, `status` |
+| `CodeDiffRender` | After diff computation and rendering complete | `tabpage`, `path`, `original_bufnr`, `modified_bufnr`, `layout` |
 
 `mode` is one of `"explorer"`, `"standalone"`, or `"history"`.
 
@@ -668,6 +678,18 @@ vim.api.nvim_create_autocmd("User", {
 ```
 
 </details>
+
+## Ecosystem & Integrations
+
+Community plugins that integrate with or build on top of `codediff.nvim`:
+
+- **[neogit](https://github.com/NeogitOrg/neogit)** — Git client for Neovim with built-in CodeDiff integration.
+- **[atlas.nvim](https://github.com/emrearmagan/atlas.nvim)** — Review GitHub, GitLab, and Bitbucket PRs and issues in Neovim using CodeDiff as the diff viewer.
+- **[review.nvim](https://github.com/georgeguimaraes/review.nvim)** — Add inline code review annotations inside CodeDiff and export them as AI-ready Markdown.
+- **[ghlite.nvim](https://github.com/daliusd/ghlite.nvim)** — Lightweight GitHub PR review plugin with CodeDiff buffer support.
+- **[neojj](https://github.com/NicholasZolton/neojj)** — Jujutsu (`jj`) client for Neovim with CodeDiff integration.
+
+Building a companion plugin or integration? See [Extend CodeDiff](#extend-codediff) for the supported Lua API, and feel free to open a PR to list it here.
 
 ## Development
 

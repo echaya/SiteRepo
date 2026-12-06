@@ -1,4 +1,6 @@
 -- Creates side-by-side diff views.
+local compat = require("codediff.core.compat")
+
 local M = {}
 
 local lifecycle = require("codediff.ui.lifecycle")
@@ -106,8 +108,8 @@ local function apply_pane_options(original_win, modified_win)
     list = false,
   }
   for opt, val in pairs(win_opts) do
-    vim.wo[original_win][opt] = val
-    vim.wo[modified_win][opt] = val
+    compat.set_win_local(original_win, opt, val)
+    compat.set_win_local(modified_win, opt, val)
   end
 end
 
@@ -208,6 +210,8 @@ local function render_conflict_view(ctx)
         require("codediff.ui.conflict").setup_keymaps(tabpage)
       end
 
+      render.emit_render(tabpage)
+
       if ctx.on_ready then
         ctx.on_ready()
       end
@@ -248,6 +252,8 @@ local function render_diff_view(ctx)
 
   setup_all_keymaps(tabpage, original_info.bufnr, modified_info.bufnr, false)
   require("codediff.ui.follow_working_file").enable(tabpage, ctx.original_is_virtual, ctx.modified_is_virtual)
+
+  render.emit_render(tabpage)
 
   if ctx.on_ready then
     ctx.on_ready()

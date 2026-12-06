@@ -11,6 +11,7 @@ local render = require("codediff.ui.view.render")
 local conflict_view = require("codediff.ui.conflict.view")
 local view_keymaps = require("codediff.ui.view.keymaps")
 local welcome_window = require("codediff.ui.view.welcome_window")
+local compact = require("codediff.ui.view.compact")
 
 local is_virtual_revision = helpers.is_virtual_revision
 local prepare_buffer = helpers.prepare_buffer
@@ -144,6 +145,9 @@ function M.update(tabpage, session_config, auto_scroll_to_first_hunk)
   lifecycle.clear_highlights(old_original_buf)
   lifecycle.clear_highlights(old_modified_buf)
 
+  -- Prevent stale compact folds from being evaluated during buffer swap
+  compact.suspend(tabpage)
+
   -- Clear stored_diff_result to signal that an update is in progress
   lifecycle.update_diff_result(tabpage, nil)
 
@@ -197,6 +201,9 @@ function M.update(tabpage, session_config, auto_scroll_to_first_hunk)
     modified = modified_is_virtual and modified_info.needs_edit,
   }
 
+  -- Defer re-entrant renders fired (e.g. via vim.wait in LspAttach) before both bufnrs exist
+  local render_deferred = false
+
   local render_everything = function()
     if not current() then
       return
@@ -207,6 +214,10 @@ function M.update(tabpage, session_config, auto_scroll_to_first_hunk)
     end
 
     -- Guard: Check if buffers are still valid
+    if original_info.bufnr == nil or modified_info.bufnr == nil then
+      render_deferred = true
+      return
+    end
     if not vim.api.nvim_buf_is_valid(original_info.bufnr) or not vim.api.nvim_buf_is_valid(modified_info.bufnr) then
       return
     end
@@ -248,6 +259,7 @@ function M.update(tabpage, session_config, auto_scroll_to_first_hunk)
               local conflict = require("codediff.ui.conflict")
               conflict.setup_keymaps(tabpage)
             end
+            render.emit_render(tabpage)
           end
         end)
       end)
@@ -280,6 +292,8 @@ function M.update(tabpage, session_config, auto_scroll_to_first_hunk)
         if saved_current_win and vim.api.nvim_win_is_valid(saved_current_win) then
           vim.api.nvim_set_current_win(saved_current_win)
         end
+
+        render.emit_render(tabpage)
       end
     end
   end
@@ -288,6 +302,11 @@ function M.update(tabpage, session_config, auto_scroll_to_first_hunk)
   render_when_reloaded(tabpage, original_info, modified_info, wait_state, render_everything)
   reload_side(original_win, original_info, original_is_virtual)
   reload_side(modified_win, modified_info, modified_is_virtual)
+
+  -- Re-arm render if it fired while a side was still loading
+  if render_deferred then
+    vim.schedule(render_everything)
+  end
 
   welcome_window.sync(original_win)
   welcome_window.sync(modified_win)

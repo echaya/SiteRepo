@@ -1,4 +1,6 @@
 -- Creates inline diff views.
+local compat = require("codediff.core.compat")
+
 local M = {}
 
 local lifecycle = require("codediff.ui.lifecycle")
@@ -30,8 +32,8 @@ end
 --- to keep the two panes visually identical, which does not apply to one pane.
 --- @param win number
 local function apply_pane_options(win)
-  vim.wo[win].cursorline = true
-  vim.wo[win].wrap = false
+  compat.set_win_local(win, "cursorline", true)
+  compat.set_win_local(win, "wrap", false)
 end
 
 --- Reapply-keymaps callback stored on the session.
@@ -263,6 +265,8 @@ function M.create(session_config, filetype, on_ready)
     -- as the side-by-side path: the behaviour belongs to the session shape,
     -- not to a layout.
     require("codediff.ui.follow_working_file").enable(tabpage, original_is_virtual, modified_is_virtual)
+
+    require("codediff.ui.view.render").emit_render(tabpage)
 
     if on_ready then
       on_ready()

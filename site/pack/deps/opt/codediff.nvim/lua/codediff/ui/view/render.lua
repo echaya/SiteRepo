@@ -1,4 +1,6 @@
 -- Diff computation and rendering for diff view
+local compat = require("codediff.core.compat")
+
 local M = {}
 
 local core = require("codediff.ui.core")
@@ -109,8 +111,8 @@ function M.compute_and_render(
     -- Step 1: Disable native scrollbind while repositioning cursors and disable wrap
     vim.wo[original_win].scrollbind = false
     vim.wo[modified_win].scrollbind = false
-    vim.wo[original_win].wrap = false
-    vim.wo[modified_win].wrap = false
+    compat.set_win_local(original_win, "wrap", false)
+    compat.set_win_local(modified_win, "wrap", false)
 
     -- Step 2: Determine target cursor positions.
     -- The two panes show different content, so original/modified line
@@ -251,6 +253,38 @@ function M.update(session, data, changes)
   if not ok then
     error(err)
   end
+  M.emit_render(session.tabpage)
+end
+
+--- Emit User CodeDiffRender event after diff computation and rendering complete.
+--- @param tabpage number
+function M.emit_render(tabpage)
+  local lifecycle = require("codediff.ui.lifecycle")
+  local session = lifecycle.get_session(tabpage)
+  if not session then
+    return
+  end
+
+  local file_path
+  if session.panel and session.panel.data and session.panel.data.current_selection and session.panel.data.current_selection.path then
+    file_path = session.panel.data.current_selection.path
+  elseif session.modified and (session.modified.relative ~= "" or session.modified.absolute ~= "") then
+    file_path = session.modified.relative ~= "" and session.modified.relative or session.modified.absolute
+  elseif session.original and (session.original.relative ~= "" or session.original.absolute ~= "") then
+    file_path = session.original.relative ~= "" and session.original.relative or session.original.absolute
+  end
+
+  vim.api.nvim_exec_autocmds("User", {
+    pattern = "CodeDiffRender",
+    modeline = false,
+    data = {
+      tabpage = tabpage,
+      path = file_path,
+      original_bufnr = session.original_bufnr,
+      modified_bufnr = session.modified_bufnr,
+      layout = session.layout or "side-by-side",
+    },
+  })
 end
 
 return M

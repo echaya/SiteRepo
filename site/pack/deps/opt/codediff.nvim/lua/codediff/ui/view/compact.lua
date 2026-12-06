@@ -1,4 +1,6 @@
 -- Compact mode: fold unchanged regions, showing only hunks + context lines
+local compat = require("codediff.core.compat")
+
 local M = {}
 
 local lifecycle = require("codediff.ui.lifecycle")
@@ -79,11 +81,6 @@ function M.compute_visible_lines(changes, side, line_count, context_lines)
     local range_start = range.start_line
     local range_end = range.end_line -- exclusive
 
-    -- For zero-width ranges (pure insertion/deletion), use start_line as anchor
-    if range_start == range_end then
-      range_end = range_start + 1
-    end
-
     local ctx_start = math.max(1, range_start - context_lines)
     local ctx_end = math.min(line_count, range_end - 1 + context_lines)
     for l = ctx_start, ctx_end do
@@ -98,7 +95,17 @@ end
 -- closes folds — navigation keys like zj/zk/]z/[z are excluded since they
 -- don't change fold state).
 local FOLD_KEYS = {
-  "zo", "zO", "zc", "zC", "za", "zA", "zv", "zx", "zX", "zM", "zR",
+  "zo",
+  "zO",
+  "zc",
+  "zC",
+  "za",
+  "zA",
+  "zv",
+  "zx",
+  "zX",
+  "zM",
+  "zR",
 }
 
 --- Install buffer-local keymap wraps that propagate fold-open/close actions
@@ -110,7 +117,56 @@ local FOLD_KEYS = {
 ---
 --- @param session table
 --- @param tabpage number
+local function fold_sync_augroup(tabpage)
+  return "codediff_compact_fold_sync_" .. tabpage
+end
+
+local function find_open_fold_range(win, buf, lnum)
+  local visible = visible_lines_by_win[win]
+  if not visible then
+    return lnum, lnum
+  end
+  local line_count = vim.api.nvim_buf_line_count(buf)
+  local start_l = lnum
+  while start_l > 1 and not visible[start_l - 1] do
+    start_l = start_l - 1
+  end
+  local end_l = lnum
+  while end_l < line_count and not visible[end_l + 1] do
+    end_l = end_l + 1
+  end
+  return start_l, end_l
+end
+
+local function open_partner_fold(other, changes, from_side, pane_win, pane_buf, src_lnum)
+  local line_count = vim.api.nvim_buf_line_count(other.buf)
+  local target = M.compute_corresponding_lnum(changes, from_side, other.side, src_lnum)
+  target = math.max(1, math.min(target, line_count))
+
+  local saved_cursor = vim.api.nvim_win_get_cursor(other.win)
+  vim.api.nvim_win_call(other.win, function()
+    if vim.fn.foldclosed(target) ~= -1 then
+      vim.cmd("silent! " .. target .. "foldopen")
+      return
+    end
+    -- If the single mapped line landed on a visible line, map the fold range instead.
+    if vim.fn.foldlevel(target) == 0 then
+      local src_start, src_end = find_open_fold_range(pane_win, pane_buf, src_lnum)
+      local other_start = math.max(1, math.min(M.compute_corresponding_lnum(changes, from_side, other.side, src_start), line_count))
+      local other_end = math.max(1, math.min(M.compute_corresponding_lnum(changes, from_side, other.side, src_end), line_count))
+      for l = other_start, other_end do
+        if vim.fn.foldclosed(l) ~= -1 then
+          vim.cmd("silent! " .. l .. "foldopen")
+          break
+        end
+      end
+    end
+  end)
+  pcall(vim.api.nvim_win_set_cursor, other.win, saved_cursor)
+end
+
 local function setup_fold_sync(session, tabpage)
+  pcall(vim.api.nvim_del_augroup_by_name, fold_sync_augroup(tabpage))
   if session.layout == "inline" then
     return -- single pane, nothing to sync
   end
@@ -126,8 +182,7 @@ local function setup_fold_sync(session, tabpage)
   lifecycle.begin_keymap_scope(tabpage, "compact")
 
   for _, pane in ipairs(panes) do
-    if pane.win and vim.api.nvim_win_is_valid(pane.win)
-        and pane.buf and vim.api.nvim_buf_is_valid(pane.buf) then
+    if pane.win and vim.api.nvim_win_is_valid(pane.win) and pane.buf and vim.api.nvim_buf_is_valid(pane.buf) then
       for _, key in ipairs(FOLD_KEYS) do
         lifecycle.set_buf_keymap(tabpage, pane.buf, "n", key, function()
           local count = vim.v.count > 0 and tostring(vim.v.count) or ""
@@ -153,8 +208,7 @@ local function setup_fold_sync(session, tabpage)
           _syncing = true
           local ok, err = pcall(function()
             for _, other in ipairs(panes) do
-              if other.win ~= pane.win
-                  and other.win and vim.api.nvim_win_is_valid(other.win) then
+              if other.win ~= pane.win and other.win and vim.api.nvim_win_is_valid(other.win) then
                 local target = M.compute_corresponding_lnum(changes, pane.side, other.side, src_lnum)
                 target = math.max(1, math.min(target, vim.api.nvim_buf_line_count(other.buf)))
                 -- Save & restore cursor so the partner pane doesn't visibly jump.
@@ -177,6 +231,63 @@ local function setup_fold_sync(session, tabpage)
   end
 
   lifecycle.end_keymap_scope(tabpage, "compact")
+
+  local augroup = vim.api.nvim_create_augroup(fold_sync_augroup(tabpage), { clear = true })
+  for _, pane in ipairs(panes) do
+    if pane.buf and vim.api.nvim_buf_is_valid(pane.buf) then
+      vim.api.nvim_create_autocmd("CursorMoved", {
+        group = augroup,
+        buffer = pane.buf,
+        callback = function()
+          if _syncing then
+            return
+          end
+          if vim.api.nvim_get_current_tabpage() ~= tabpage then
+            return
+          end
+          local cur_win = vim.api.nvim_get_current_win()
+          if not vim.wo[cur_win].foldenable then
+            return
+          end
+          if vim.fn.foldlevel(".") <= 0 or vim.fn.foldclosed(".") ~= -1 then
+            return
+          end
+
+          local s = lifecycle.get_session(tabpage)
+          if not s or not s.compact_mode or s.layout == "inline" then
+            return
+          end
+          local changes = s.stored_diff_result and s.stored_diff_result.changes
+          if not changes or #changes == 0 then
+            return
+          end
+
+          local cur_pane, other_pane
+          if cur_win == s.original_win then
+            cur_pane = { win = s.original_win, buf = s.original_bufnr, side = "original" }
+            other_pane = { win = s.modified_win, buf = s.modified_bufnr, side = "modified" }
+          elseif cur_win == s.modified_win then
+            cur_pane = { win = s.modified_win, buf = s.modified_bufnr, side = "modified" }
+            other_pane = { win = s.original_win, buf = s.original_bufnr, side = "original" }
+          else
+            return
+          end
+
+          if not (other_pane.win and vim.api.nvim_win_is_valid(other_pane.win) and other_pane.buf and vim.api.nvim_buf_is_valid(other_pane.buf)) then
+            return
+          end
+
+          local src_lnum = vim.api.nvim_win_get_cursor(cur_win)[1]
+          _syncing = true
+          local ok, err = pcall(open_partner_fold, other_pane, changes, cur_pane.side, cur_pane.win, cur_pane.buf, src_lnum)
+          _syncing = false
+          if not ok then
+            vim.notify("[codediff] synced-fold error: " .. tostring(err), vim.log.levels.DEBUG)
+          end
+        end,
+      })
+    end
+  end
 end
 
 --- Remove the synced-fold keymap wraps from a session's panes.
@@ -186,6 +297,7 @@ end
 --- @param tabpage number
 local function teardown_fold_sync(_, tabpage)
   lifecycle.release_keymap_scope(tabpage, "compact")
+  pcall(vim.api.nvim_del_augroup_by_name, fold_sync_augroup(tabpage))
 end
 
 --- The fold-target panes for a session (inline folds only the modified pane).
@@ -217,14 +329,28 @@ local function apply_folds(session, tabpage)
     if entry.win and vim.api.nvim_win_is_valid(entry.win) then
       local line_count = vim.api.nvim_buf_line_count(entry.buf)
       visible_lines_by_win[entry.win] = M.compute_visible_lines(changes, entry.side, line_count, context)
-      vim.wo[entry.win].foldmethod = "expr"
-      vim.wo[entry.win].foldexpr = "v:lua.require'codediff.ui.view.compact'.foldexpr_eval()"
-      vim.wo[entry.win].foldenable = true
-      vim.wo[entry.win].foldlevel = 0
-      vim.wo[entry.win].foldminlines = 1
+      compat.set_win_local(entry.win, "foldmethod", "expr")
+      compat.set_win_local(entry.win, "foldexpr", "v:lua.require'codediff.ui.view.compact'.foldexpr_eval()")
+      compat.set_win_local(entry.win, "foldenable", true)
+      compat.set_win_local(entry.win, "foldlevel", 0)
+      compat.set_win_local(entry.win, "foldminlines", 1)
     end
   end
   setup_fold_sync(session, tabpage)
+end
+
+--- Suspend compact folds while swapping buffers; apply_folds() re-enables them.
+--- @param tabpage number
+function M.suspend(tabpage)
+  local session = lifecycle.get_session(tabpage)
+  if not session or not session.compact_mode then
+    return
+  end
+  for _, entry in ipairs(pane_entries(session)) do
+    if entry.win and vim.api.nvim_win_is_valid(entry.win) then
+      vim.wo[entry.win].foldenable = false
+    end
+  end
 end
 
 --- Remove compact folds and restore the fold state captured by enable().
@@ -236,13 +362,13 @@ local function deactivate(session, tabpage)
   local saved = session.compact_saved_fold_state or {}
   for win, fold_state in pairs(saved) do
     if vim.api.nvim_win_is_valid(win) then
-      vim.wo[win].foldmethod = fold_state.foldmethod
-      vim.wo[win].foldexpr = fold_state.foldexpr
-      vim.wo[win].foldlevel = fold_state.foldlevel
-      vim.wo[win].foldminlines = fold_state.foldminlines
+      compat.set_win_local(win, "foldmethod", fold_state.foldmethod)
+      compat.set_win_local(win, "foldexpr", fold_state.foldexpr)
+      compat.set_win_local(win, "foldlevel", fold_state.foldlevel)
+      compat.set_win_local(win, "foldminlines", fold_state.foldminlines)
       -- Keep folds enabled while clearing definitions left by foldmethod=expr.
-      vim.wo[win].foldenable = true
-      vim.wo[win].foldtext = fold_state.foldtext
+      compat.set_win_local(win, "foldenable", true)
+      compat.set_win_local(win, "foldtext", fold_state.foldtext)
       pcall(vim.api.nvim_win_call, win, function()
         if fold_state.foldmethod == "manual" then
           vim.cmd("silent! normal! zE")
@@ -251,9 +377,9 @@ local function deactivate(session, tabpage)
         end
       end)
       -- zE/zR may change these window options; restore the user's values.
-      vim.wo[win].foldlevel = fold_state.foldlevel
-      vim.wo[win].foldminlines = fold_state.foldminlines
-      vim.wo[win].foldenable = fold_state.foldenable
+      compat.set_win_local(win, "foldlevel", fold_state.foldlevel)
+      compat.set_win_local(win, "foldminlines", fold_state.foldminlines)
+      compat.set_win_local(win, "foldenable", fold_state.foldenable)
     end
     visible_lines_by_win[win] = nil
   end
