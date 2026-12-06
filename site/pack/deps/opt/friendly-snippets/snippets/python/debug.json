@@ -6,7 +6,7 @@
     },
     "iPDB set trace": {
         "prefix": "ipdb",
-        "body": "__import__('IPython').core.debugger.set_trace()",
+        "body": "__import__('IPython.core.debugger', fromlist=['set_trace']).set_trace()",
         "description": "Code snippet for ipdb debug"
     },
     "rPDB set trace": {
