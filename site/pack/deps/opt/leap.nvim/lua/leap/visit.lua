@@ -179,7 +179,7 @@ local function visit(kwargs)
          end
       end)
 
-      recur_listener = api.nvim_create_autocmd('User', {
+      local recur_listener = api.nvim_create_autocmd('User', {
          pattern = 'Visit',
          once = true,
          callback = function()

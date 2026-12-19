@@ -94,25 +94,16 @@ vim.pack.add { 'https://codeberg.org/andyg/leap.nvim' }
 
 ### Mappings & configuration
 
-Recommended starter configuration:
+Recommended starter configuration. See `:h leap-mappings`, `:h
+leap.visit-mappings` for more.
 
 ```lua
--- See `:h leap-mappings`, `:h leap.visit-mappings` for more.
-
--- Jump
 vim.keymap.set({ 'n', 'x', 'o' }, 's',  '<Plug>(leap)')
 vim.keymap.set('n',               'S',  '<Plug>(leap-from-window)')
-
--- Visit (jump - operate - jump back)
 vim.keymap.set({ 'n', 'x', 'o' }, 'gs', '<Plug>(leap-visit)')
-vim.keymap.set({ 'x', 'o' },      'ar', '<Plug>(leap-visit-text-object)')
-vim.keymap.set({ 'x', 'o' },      'ir', '<Plug>(leap-visit-inner-text-object)')
 
-vim.keymap.set('o', 'rr', function()  -- "visit line" shortcut
-  return (vim.v.count == 0 and '1' or '') .. '<Plug>(leap-visit)'
-end, { expr = true })
-
-vim.api.nvim_create_autocmd('User', {  -- automatic paste on return
+-- Automatic pasting on returning from a visit.
+vim.api.nvim_create_autocmd('User', {
   pattern = 'VisitDone',
   group = vim.api.nvim_create_augroup('Visit', {}),
   callback = function(event)
@@ -698,4 +689,6 @@ keep it that way, if you don't mind.
 
 ## Advocacy
 
-* https://small-tech.org/
+* [Small Technology Foundation](https://small-tech.org/)
+* [Simon Repp](https://simonrepp.com)
+* [BookWyrm](https://joinbookwyrm.com/)

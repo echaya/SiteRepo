@@ -127,8 +127,9 @@ function M.resolve_conflicts(targets)
    -- Tables to help us check potential conflicts (we'll be filling them
    -- as we go):
    -- { "<buf> <win> <lnum> <col>" = <target-obj> }
-   local unlabeled_target_at = {}
-   local target_with_label_at = {}
+   local unlabeled_target_at = {}   -- for ch1, ch2 positions
+   local labeled_target_at = {}     -- for ch2 position
+   local target_with_label_at = {}  -- for label position
 
    for _, target in ipairs(targets) do
       local is_empty_line = (target.chars[1] == '') and (target.pos[2] == 0)
@@ -147,59 +148,88 @@ function M.resolve_conflicts(targets)
          -- have been registered. (From the corresponding pairs of B and
          -- C on the two branches, only one will handle a particular
          -- problem, depending on encountering the unlabeled or the
-         -- labeled target later.)
-
-         -- In the examples:
-         --   ^^ = current target
-         --   capital letters = labeled positions
+         -- labeled target first.)
 
          if target.label and target.beacon then
             -- We have an active label.
             local label_offset = target.beacon[1]
             local col_label = col_ch1 + label_offset
-            local is_shifted_label = col_label == col_ch2
-            local other =
-               -- Label over label (A)
-               --    `xxY|` (offset, win-edge)
-               --      ^^
-               opts.offset_labels and
+            local other = opts.offset_labels and (
+               -- Label over label (A) (window edge)
+               --  xx |
+               --    L|
+               --  ----   or vice versa
+               --   xy|
+               --    L|
                target_with_label_at[buf_win_lnum .. col_label] or
-               --
-               -- Label touching unlabeled (B1)
-               --    `Xxy` (no offset) `xxY|` (offset, win-edge)
-               --     ^^                ^^
+
+               -- Label touching unlabeled (B1) (window edge)
+               --   xy|
+               --    L|
+               --  ----
+               --  xx |
                unlabeled_target_at[buf_win_lnum .. col_ch1] or
-               --
+
                -- Label over unlabeled (C1)
-               --    `xXy` (no offset) `xyXz` or `xxY` (offset)
-               --      ^^               ^^        ^^
+               --  xx       xy
+               --    L  or    L
+               --  ---      ----
+               --   xy        xz
                unlabeled_target_at[buf_win_lnum .. col_label]
+            ) or (
+               -- Label touching unlabeled (B1)
+               --  xx
+               --  L
+               -------
+               --   xy
+               unlabeled_target_at[buf_win_lnum .. col_ch2] or
+
+               -- Label over unlabeled (C1)
+               --  xy
+               --  L
+               -------
+               -- xx
+               unlabeled_target_at[buf_win_lnum .. col_ch1]
+            )
             if other then
                other.beacon = nil
                set_beacon_to_concealed_label(target)
             end
             -- Do this LAST (chasing our own tail is not funny).
+            labeled_target_at[buf_win_lnum .. col_ch2] = target
             target_with_label_at[buf_win_lnum .. col_label] = target
          else
             -- No label (unlabeled or inactive).
             local col_ch3 = col_ch2 + (target.chars[2]):len()
-            local other =
+            local other = opts.offset_labels and (
+               -- Unlabeled touching label (B2) (window edge)
+               --  xx |
+               --  ----
+               --   xy|
+               --    L|
+               target_with_label_at[(buf_win_lnum .. col_ch3)] or
+
                -- Unlabeled over label (C2)
-               --    `xyXz` (offset)
-               --       ^^
-               opts.offset_labels and
+               --    xz       xy
+               --  ----  or  ---
+               --  xyL       xxL
                target_with_label_at[buf_win_lnum .. col_ch1] or
-               --
-               -- Unlabeled over label (C2).
-               --    `xXy` (no offset) `xxY` (offset)
-               --     ^^                 ^^
-               target_with_label_at[buf_win_lnum .. col_ch2] or
-               --
-               -- Unlabeled touching label (B2).
-               --    `xxY|` (offset, win-edge)
-               --     ^^
-               opts.offset_labels and
-               target_with_label_at[(buf_win_lnum .. col_ch3)]
+               target_with_label_at[buf_win_lnum .. col_ch2]
+            ) or (
+               -- Label touching unlabeled (B2)
+               --   xy
+               --  ---
+               --  xx
+               --  L
+               labeled_target_at[buf_win_lnum .. col_ch1] or
+
+               -- Unlabeled over label (C2)
+               --  xx
+               --  ---
+               --   xy
+               --   L
+               target_with_label_at[buf_win_lnum .. col_ch2]
+            )
             if other then
                target.beacon = nil
                set_beacon_to_concealed_label(other)

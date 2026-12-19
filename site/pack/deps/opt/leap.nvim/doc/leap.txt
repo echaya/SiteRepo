@@ -140,20 +140,25 @@ resolved in the next step: *leap-preview-conflicts*
 
 1. Two overlapping matches at window edge or EOL, where at least one of them
    is labeled. (A label beyond the edge would be shifted left a column, so
-   there is no way to know which match is the owner.) >
+   there is no way to know which match is the owner. This can occur if
+   |leap.opts.offset_labels| is set.) >
 
     text        ...aab|
     match-1        aa?|
     match-2         a?|
     preview     ...aa█|
 <
-2. A label on top of another, unlabeled match. (Unsafe when typing quickly.) >
+2. A label on top of, or just before another, unlabeled match. This is not
+   strictly ambiguous, but unsafe when typing quickly. >
 
-    text        ...abac...
-    match-1        abL
-    match-2          ac
-    preview     ...ab█c...
+    text        ...aab...
+    match-1        aa
+    match-2         Lb
+    preview     ...a█b...
 <
+For a rigorous overview of all the conflict cases, see the source code itself
+(`beacons.lua`).
+
 See also: |leap.init_hl()|
 
 Jump, repeat, traversal ~
@@ -347,16 +352,19 @@ right-hand keys to get a better balance for the whole sequence on average.
     Example: >lua
         local vim_opts = require('leap').opts.vim_opts
 
+        -- Switch off regular search matches (/?) while leaping.
         vim_opts['go.hlsearch'] = false
 
         -- The right-hand side can also be a function that evaluates to
         -- the desired value. The window or buffer id will be passed as
         -- argument for the corresponding scopes.
+
+        -- Do not set 'conceallevel' in help buffers and oil.nvim buffers.
         vim_opts['wo.conceallevel'] = function(win)
           local buf = vim.fn.winbufnr(win)
           if
             vim.bo[buf].buftype == 'help'
-            or vim.fn.bufname(buf):match('^oil://')  -- oil.nvim buffers
+            or vim.fn.bufname(buf):match('^oil://')
           then
             return vim.wo[win].conceallevel  -- keep the current value
           else
@@ -549,14 +557,15 @@ VISITOR MODE                                                      *leap.visit*
 can also be used in a standalone fashion.
 
 visit({opts})                                                   *leap.visit()*
-    A wrapper around some jump functionality, allowing performing an action in
-    a remote location: it forgets the current mode or pending operator,
-    invokes the provided callback, then continues where it left off. Once
-    switching to Normal mode from any other mode, the cursor returns to its
-    original position, as if you had operated from the distance.
-
-    Make sure to check out |leap.visit-autopaste|, which makes this feature
-    even more useful.
+    Lets you act from the distance on a region of text: when called, it
+    forgets the current mode or pending operator, jumps with the provided
+    callback, then at the new position continues where it left off
+    (re-triggering Visual mode or the pending operation). On finishing the
+    operation - switching to Normal mode from any other mode -, the cursor
+    returns to its original position. Followup actions, like automatic pasting
+    of yanked content, can be triggered with autocommands
+    (|leap.visit-events|).
+    See some usage examples at |leap.visit-mappings|.
 
                                                            *leap.visit-visual*
     When invoked from Visual mode, `visit()` does two additional things:
@@ -576,7 +585,7 @@ visit({opts})                                                   *leap.visit()*
                  The default is `leap()` scoped to all windows on the tab
                  page, with the additional superpower of being able to
                  |leap-autojump| even when `visit()` would start Visual mode
-                 on arrival (the selection is updated properly if moving on to
+                 on arrival (it updates the selection properly if moving on to
                  a labeled target). *leap.visit-visual-autojump*
 
                  With the special jumper values `/` and `?`, you can also use
@@ -613,7 +622,7 @@ visit({opts})                                                   *leap.visit()*
 Mappings ~
 
 There are some useful <Plug> keys available, calling |leap.visit()| with
-different `input`s.
+different inputs.
 
 <Plug>(leap-visit)
 
@@ -638,20 +647,22 @@ different `input`s.
 Suggested mappings: >lua
     -- Mnemonic: "get back" (or "boomerang").
     vim.keymap.set({ 'n', 'x', 'o' }, 'gs', '<Plug>(leap-visit)')
+
     -- Mnemonic: "remote [text object]".
     vim.keymap.set({ 'x', 'o' }, 'ar', '<Plug>(leap-visit-text-object)')
     vim.keymap.set({ 'x', 'o' }, 'ir', '<Plug>(leap-visit-inner-text-object)')
-    -- Useful shortcut for a frequent action (`yrr{leap}` yanks a line
+
+    -- Useful shortcut for a frequent action (`yrr{leap}` to yank a line
     -- right away). See |map-examples| on why the ternary.
     vim.keymap.set('o', 'rr', function()
       return (vim.v.count == 0 and '1' or '') .. '<Plug>(leap-visit)'
     end, { expr = true })
 <
-                                                        *leap.visit-autopaste*
-Automatic pasting on return ~
+                                                           *leap.visit-events*
+Events ~
 
 |User| is triggered with *VisitDone* on returning from a visit. The preeminent
-use case is pasting content:
+use case is pasting content: *leap.visit-autopaste*
 >lua
     vim.api.nvim_create_autocmd('User', {
       pattern = 'VisitDone',
@@ -659,16 +670,19 @@ use case is pasting content:
       callback = function(event)
         local mode = event.data.mode
         if
-          -- Skip if some special register was in use.
+          -- Paste only if a default register was used.
           event.data.register:match('["*+]')
           -- See |leap.visit-visual|.
           and (mode:match('^[vV\22]') or (vim.v.operator == 'y'))
         then
           vim.cmd('normal! p')
         end
+      end,
+    })
 
-        -- To properly return to any Insert-like mode
-        -- (e.g., using |i_CTRL-O|), you might add this too:
+At the risk of overengineering, you may add this to the callback body too, to
+properly return to any Insert-like mode (e.g., when using |i_CTRL-O|):
+>lua
         if mode == 'i' then
           local saved = vim.wo.virtualedit
           vim.wo.virtualedit = 'onemore'
@@ -682,8 +696,6 @@ use case is pasting content:
         elseif mode == 'niV' then
           vim.cmd.startgreplace()
         end
-      end,
-    })
-<
+
 ==============================================================================
 vim:tw=78:ts=8:ft=help:norl:
