@@ -15,6 +15,11 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how to generate help files, run tests
     - There was an intended change in Neovim Nightly to which affected module(s) should adapt. Update module and/or tests.
     - There was a change in Neovim Nightly disrupting only tests (usually screenshots due to changed way of how highlight attributes are computed). Update test: ideally so that it passes on all versions (by adjusting test logic or by selectively ignoring attributes / text of not matching lines with `ignore_text` / `ignore_attr` *behind narrowest Neovim version check*), but testing some parts only on Nightly is allowed if needed (regenerate screenshot on Nightly and verify it only on versions starting from it).
     - There was an unintended change in Neovim Nightly which breaks functionality it should not break. Create an issue in ['neovim/neovim' repo](https://github.com/neovim/neovim). If the issue is not resolved for a long-ish time (i.e. more than a week) try to make tests pass and/or adapt the code to new behavior.
+- Testing:
+    - Reuse logging logic and validation:
+        - Use helpers inside child process (created in 'scripts/minimal_init.lua') to add to some named log. Like `log('log-name', ...)` to add to log named `log-name` and `vim.uv.os_getenv = _G.with_args_log(vim.uv.os_getenv, "test")` to track usage of `vim.uv.os_getenv`.
+        - Use helpers in test cases (defined in 'tests/helpers.lua') to validate logs. Like `child.validate_log('log-name', { ... })`  to validate-and-clear the log, `child.clear_log('log-name')` to clear it, etc. If helpers are used considerable number of times within the test file, create `local validate_log = ...` at the top, as in some other test files.
+        - There is a pre set up `vim.notify` mock that logs to a "notify" log. Use `child.validate_log('notify', { ... })` to see how `vim.notify` was used.
 
 ## Writing help annotations
 
@@ -146,7 +151,13 @@ There is currently no automated mirroring from GitHub to other forges. So when d
 
 ## Stopping support for old Neovim version
 
-Begin the process of stopping official support for outdated Neovim version shortly after (week or two) the release of the new stable one. Usually it is stopping support for Neovim 0.x (say, 0.8) shortly after the release of 0.(x+3).0 (say, 0.11.0). The deprecation should be done in two stages:
+Begin the process of stopping official support for outdated Neovim version when all the following conditions are met:
+
+- The to-be-outdated version was released at least three years prior.
+
+- A short time (a week or two) has passed after the release of three new stable releases. So stopping support for Neovim 0.x (say, 0.8) is done after the release of 0.(x+3).0 (say, 0.11.0).
+
+The deprecation should be done in two stages:
 
 - Stage 1, soft deprecation (to notify old version users about upcoming support drop):
     - Add version of the following code snippet at the beginning of `setup()` function body in **every** module:
