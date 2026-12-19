@@ -30,39 +30,6 @@ function M.symbol_kind(kind)
   return kinds[kind] or "Unknown"
 end
 
---- Neovim 0.11 uses a lua class for clients, while older versions use a table.
---- Wraps older style clients to be compatible with the new style.
----@param client vim.lsp.Client
----@return vim.lsp.Client
-local function wrap(client)
-  local meta = getmetatable(client)
-  if meta and meta.request then
-    return client
-  end
-  ---@diagnostic disable-next-line: undefined-field
-  if client.wrapped then
-    return client
-  end
-  local methods = { "request", "supports_method", "cancel_request", "notify" }
-  -- old style
-  return setmetatable({ wrapped = true }, {
-    __index = function(_, k)
-      if k == "supports_method" then
-        -- supports_method doesn't support the bufnr argument
-        return function(_, method)
-          return client[k](method)
-        end
-      end
-      if vim.tbl_contains(methods, k) then
-        return function(_, ...)
-          return client[k](...)
-        end
-      end
-      return client[k]
-    end,
-  })
-end
-
 ---@param item snacks.picker.finder.Item
 ---@param result lsp.Loc
 ---@param client vim.lsp.Client
@@ -76,7 +43,7 @@ function M.add_loc(item, result, client)
   item.loc = loc
   item.pos = { loc.range.start.line + 1, loc.range.start.character }
   item.end_pos = { loc.range["end"].line + 1, loc.range["end"].character }
-  item.file = vim.uri_to_fname(loc.uri)
+  item.file = Snacks.util.uri.to_fname(loc.uri)
   return item
 end
 
@@ -86,7 +53,7 @@ end
 function M.get_clients(buf, method)
   ---@param client vim.lsp.Client
   local clients = vim.tbl_map(function(client)
-    return wrap(client)
+    return Snacks.util.lsp.wrap(client)
     ---@diagnostic disable-next-line: deprecated
   end, (vim.lsp.get_clients or vim.lsp.get_active_clients)({ bufnr = buf }))
   ---@param client vim.lsp.Client
@@ -165,7 +132,7 @@ function R:cancel()
     local req = table.remove(self.requests)
     local client = vim.lsp.get_client_by_id(req.client_id)
     if client then
-      client:cancel_request(req.request_id)
+      Snacks.util.lsp.wrap(client):cancel_request(req.request_id)
     end
   end
 end
